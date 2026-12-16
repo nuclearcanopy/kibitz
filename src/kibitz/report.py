@@ -20,12 +20,22 @@ def user_score(result: str, color: str) -> float | None:
         {"1-0": 0.0, "0-1": 1.0, "1/2-1/2": 0.5}.get(result)
 
 
+FAMILY_ENDS = ("Opening", "Game", "Defense", "Defence", "Gambit", "Attack", "System", "Countergambit")
+
+
 def opening_family(name: str | None) -> str:
-    return (name or "Unknown").split(":")[0].strip()
+    """'Center Game: Halasz-McDonnell Gambit' and chess.com's 'Center Game Accepted' -> 'Center Game'."""
+    name = (name or "Unknown").replace("'", "").split(":")[0].strip()
+    words = name.split()
+    for i, w in enumerate(words):
+        if w in FAMILY_ENDS and i >= 1:
+            return " ".join(words[: i + 1])
+    return name
 
 
 def build(con: sqlite3.Connection, last: int | None = None) -> dict:
-    q = "SELECT * FROM games WHERE analyzed = 1 AND user_color IS NOT NULL ORDER BY date DESC, id DESC"
+    q = ("SELECT * FROM games WHERE analyzed = 1 AND user_color IS NOT NULL AND source != 'bot' "
+         "ORDER BY date DESC, id DESC")
     games = con.execute(q + (f" LIMIT {int(last)}" if last else "")).fetchall()
     gids = [g["id"] for g in games]
     if not gids:
@@ -58,6 +68,7 @@ def build(con: sqlite3.Connection, last: int | None = None) -> dict:
             "accuracy": round(sum(m["accuracy"] for m in ms) / n, 1),
             "per100": {c: round(100 * cls[c] / n, 1) for c in ("inaccuracy", "mistake", "blunder")},
             "winpct_lost": round(sum(max(0, m["wp_before"] - m["wp_after"]) for m in ms), 1),
+            "winpct_per_game": round(sum(max(0, m["wp_before"] - m["wp_after"]) for m in ms) / len(games), 1),
         }
     rep["phases"] = phase
 
@@ -68,7 +79,8 @@ def build(con: sqlite3.Connection, last: int | None = None) -> dict:
             motif_n[t] += 1
             motif_cost[t] += max(0, m["wp_before"] - m["wp_after"])
     rep["motifs"] = [
-        {"tag": t, "desc": TAGS.get(t, (t,))[0], "count": motif_n[t], "winpct_lost": round(motif_cost[t], 1)}
+        {"tag": t, "desc": TAGS.get(t, (t,))[0], "count": motif_n[t], "winpct_lost": round(motif_cost[t], 1),
+         "avg_lost": round(motif_cost[t] / motif_n[t], 1)}
         for t, _ in motif_cost.most_common()
     ]
 
@@ -174,14 +186,14 @@ def render(rep: dict) -> str:
     w, b = rep["results"]["white"], rep["results"]["black"]
     L.append(f"Games analysed: {rep['games']}   moves: {rep['user_moves']}")
     L.append(f"  as White  +{w['W']} ={w['D']} -{w['L']}    as Black  +{b['W']} ={b['D']} -{b['L']}")
-    L.append("\nBy phase            acc   inacc/100  mist/100  blund/100  win% thrown")
+    L.append("\nBy phase            acc   inacc/100  mist/100  blund/100  win% lost/game")
     for ph, d in rep["phases"].items():
         p = d["per100"]
-        L.append(f"  {ph:<12} {d['accuracy']:>9}  {p['inaccuracy']:>9}  {p['mistake']:>8}  {p['blunder']:>9}  {d['winpct_lost']:>10}")
+        L.append(f"  {ph:<12} {d['accuracy']:>9}  {p['inaccuracy']:>9}  {p['mistake']:>8}  {p['blunder']:>9}  {d['winpct_per_game']:>13}")
     if rep["motifs"]:
-        L.append("\nWhere your points go (motif, count, total win% lost)")
+        L.append("\nWhere your points go (motif, times, avg win% lost each)")
         for m in rep["motifs"][:12]:
-            L.append(f"  {m['desc']:<46} {m['count']:>4}  {m['winpct_lost']:>8}")
+            L.append(f"  {m['desc']:<46} {m['count']:>4}  {m['avg_lost']:>8}")
     mp = rep.get("maia", {})
     if mp:
         L.append("\nMaia style profile (rating whose human moves best match yours)")
