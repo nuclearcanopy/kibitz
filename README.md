@@ -73,3 +73,7 @@ Config `~/.config/kibitz/config.toml`, data (SQLite, Maia nets)
 ```sh
 nix develop -c pytest          # KIBITZ_TEST_MAIA=<dir with maia-1500.pb.gz> enables the Maia test
 ```
+
+## License
+
+AGPL-3.0-or-later. See [LICENSE](LICENSE).

@@ -26,7 +26,7 @@
         nativeCheckInputs = [ pkgs.python3Packages.pytestCheckHook stockfish pkgs.lc0 ];
         # Engines on PATH so `kibitz` works without extra setup.
         makeWrapperArgs = [ "--prefix" "PATH" ":" (pkgs.lib.makeBinPath [ stockfish pkgs.lc0 ]) ];
-        meta.mainProgram = "kibitz";
+        meta = { mainProgram = "kibitz"; license = pkgs.lib.licenses.agpl3Plus; };
       };
     in {
       packages = forAll (pkgs: rec {
