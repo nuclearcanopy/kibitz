@@ -76,6 +76,18 @@ CREATE TABLE IF NOT EXISTS puzzles (
     popularity INTEGER,
     themes TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS puzzle_attempts (
+    id TEXT NOT NULL, ts TEXT NOT NULL DEFAULT (datetime('now')), success INTEGER NOT NULL,
+    rating_after REAL
+);
+CREATE TABLE IF NOT EXISTS evals (       -- persistent Stockfish cache (opening practice etc.)
+    key TEXT PRIMARY KEY,               -- fen-key|depth|multipv
+    lines TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS endgame_results (
+    id TEXT NOT NULL, ts TEXT NOT NULL DEFAULT (datetime('now')), success INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_moves_user ON moves(is_user, class);
 CREATE INDEX IF NOT EXISTS idx_cards_due ON cards(course_id, due);
 CREATE INDEX IF NOT EXISTS idx_puzzles_rating ON puzzles(rating);
@@ -84,7 +96,9 @@ CREATE INDEX IF NOT EXISTS idx_puzzles_rating ON puzzles(rating);
 
 def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(path)
+    # Workers in the TUI use their own connections (see service.Hub.db); WAL
+    # lets them read while another writes.
+    con = sqlite3.connect(path, timeout=15, check_same_thread=False)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     con.execute("PRAGMA journal_mode = WAL")
@@ -95,3 +109,14 @@ def connect(path: Path) -> sqlite3.Connection:
 def jl(s: str | None, default=None):
     """json.loads tolerant of NULL."""
     return default if s is None else json.loads(s)
+
+
+def kv_get(con: sqlite3.Connection, key: str, default=None):
+    row = con.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+    return json.loads(row[0]) if row else default
+
+
+def kv_set(con: sqlite3.Connection, key: str, value) -> None:
+    con.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, json.dumps(value)))
+    con.commit()

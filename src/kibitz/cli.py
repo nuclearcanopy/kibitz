@@ -16,7 +16,8 @@ from .analyze import analyze_game
 from .engines import MaiaPool, Stockfish, StockfishPool, download_maia
 from .motifs import TAGS
 from .openings import PRESETS, Builder, parse_line, to_pgn
-from .train import Judge, course_stats, session
+from .drill import Judge
+from .train import course_stats, session
 
 
 def _cfg_db():
@@ -290,7 +291,7 @@ def cmd_train(a):
     sf_ctx = _stockfish(cfg, max(1, cfg.threads // 2)) if not a.no_engine and shutil.which(cfg.stockfish) \
         else contextlib.nullcontext(None)
     with sf_ctx as sf:
-        session(con, ids, Judge(sf, a.depth), new_limit=a.new)
+        session(con, ids, Judge(sf.analyse if sf else None, a.depth), new_limit=a.new)
 
 
 def cmd_coach(a):
@@ -337,6 +338,15 @@ def cmd_explain(a):
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kibitz", description="Chess coach: Stockfish + Maia analysis and drills")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("tui", help="interactive app (default when run without arguments)")
+    s.set_defaults(fn=cmd_tui)
+
+    s = sub.add_parser("sync", help="download new games from your accounts and analyse them")
+    s.add_argument("--max", type=int, default=100, help="games to fetch per account")
+    s.add_argument("--limit", type=int, default=300, help="max games to analyse")
+    s.add_argument("--depth", type=int)
+    s.set_defaults(fn=cmd_sync)
 
     s = sub.add_parser("setup", help="save usernames/rating, check engines, download Maia nets")
     s.add_argument("--lichess-user", dest="lichess_user")
@@ -435,7 +445,28 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
+def cmd_tui(a):
+    from .tui.app import run
+    run()
+
+
+def cmd_sync(a):
+    from . import sync
+    from .service import Hub
+    hub = Hub()
+    try:
+        sync.import_new(hub, a.max)
+        sync.analyse_pending(hub, a.limit, a.depth,
+                             progress=lambda i, n: print(f"\ranalysed {i}/{n}", end="", file=sys.stderr, flush=True))
+        print(file=sys.stderr)
+    finally:
+        hub.close()
+
+
 def main(argv: list[str] | None = None) -> None:
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv:
+        argv = ["tui"]
     a = parser().parse_args(argv)
     try:
         a.fn(a)

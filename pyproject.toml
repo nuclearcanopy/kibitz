@@ -9,7 +9,7 @@ description = "Terminal chess coach: Stockfish + Maia analysis, personalized cou
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-dependencies = ["chess>=1.10", "anthropic>=1.0"]
+dependencies = ["chess>=1.10", "anthropic>=1.0", "textual>=1.0"]
 
 [project.scripts]
 kibitz = "kibitz.cli:main"
@@ -20,3 +20,4 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+asyncio_mode = "auto"

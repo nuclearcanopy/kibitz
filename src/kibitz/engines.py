@@ -7,6 +7,7 @@ import queue
 import re
 import shutil
 import subprocess
+import threading
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
@@ -53,12 +54,35 @@ class Stockfish:
         self.engine = chess.engine.SimpleEngine.popen_uci(exe)
         self.engine.configure({"Threads": threads, "Hash": hash_mb})
         self.name = self.engine.id.get("name", "Stockfish")
+        self._lock = threading.RLock()
+
+    def limit_strength(self, elo: int | None) -> int | None:
+        """Play at roughly `elo` (clamped to the engine's range); None = full strength."""
+        opt = self.engine.options.get("UCI_Elo")
+        with self._lock:
+            if elo is None or opt is None:
+                self.engine.configure({"UCI_LimitStrength": False})
+                return None
+            elo = max(opt.min, min(opt.max, elo))
+            self.engine.configure({"UCI_LimitStrength": True, "UCI_Elo": elo})
+            return elo
+
+    def elo_range(self) -> tuple[int, int]:
+        opt = self.engine.options.get("UCI_Elo")
+        return (opt.min, opt.max) if opt else (1320, 3190)
+
+    def play(self, board: chess.Board, seconds: float = 0.3) -> chess.Move | None:
+        if board.is_game_over():
+            return None
+        with self._lock:
+            return self.engine.play(board, chess.engine.Limit(time=seconds)).move
 
     def analyse(self, board: chess.Board, depth: int = 18, multipv: int = 1) -> list[Line]:
         """Top lines from the side to move's POV. Empty if game is over."""
         if board.is_game_over():
             return []
-        infos = self.engine.analyse(board, chess.engine.Limit(depth=depth), multipv=multipv)
+        with self._lock:
+            infos = self.engine.analyse(board, chess.engine.Limit(depth=depth), multipv=multipv)
         out = []
         for info in infos:
             pv = info.get("pv") or []
@@ -139,6 +163,7 @@ class Maia:
         self._send("setoption name PolicyTemperature value 1.0")
         self._send("isready")
         self._wait("readyok")
+        self._lock = threading.Lock()
 
     def _send(self, cmd: str) -> None:
         assert self.proc.stdin
@@ -164,10 +189,12 @@ class Maia:
         root = board.root()
         moves = " ".join(m.uci() for m in board.move_stack)
         pos = "startpos" if root.fen() == chess.STARTING_FEN else f"fen {root.fen()}"
-        self._send(f"position {pos}" + (f" moves {moves}" if moves else ""))
-        self._send("go nodes 1")
+        with self._lock:
+            self._send(f"position {pos}" + (f" moves {moves}" if moves else ""))
+            self._send("go nodes 1")
+            reply = self._wait("bestmove")
         out: dict[chess.Move, float] = {}
-        for line in self._wait("bestmove"):
+        for line in reply:
             if not line.startswith("info string "):
                 continue
             m = _STAT.match(line[len("info string "):])
@@ -196,6 +223,7 @@ class MaiaPool:
         self.lc0 = lc0
         self.dir = maia_dir
         self._nets: dict[int, Maia] = {}
+        self._lock = threading.Lock()
 
     @staticmethod
     def nearest(rating: int) -> int:
@@ -206,12 +234,13 @@ class MaiaPool:
 
     def get(self, level: int) -> Maia:
         level = self.nearest(level)
-        if level not in self._nets:
-            w = self.dir / f"maia-{level}.pb.gz"
-            if not w.exists():
-                raise FileNotFoundError(f"{w} missing; run `kibitz setup`")
-            self._nets[level] = Maia(self.lc0, w)
-        return self._nets[level]
+        with self._lock:
+            if level not in self._nets:
+                w = self.dir / f"maia-{level}.pb.gz"
+                if not w.exists():
+                    raise FileNotFoundError(f"{w} missing; run `kibitz setup`")
+                self._nets[level] = Maia(self.lc0, w)
+            return self._nets[level]
 
     def close(self) -> None:
         for m in self._nets.values():

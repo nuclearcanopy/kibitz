@@ -1,13 +1,23 @@
 # kibitz
 
-Terminal chess coach. Pulls your games from lichess / chess.com / PGN, analyses
-every move with **Stockfish** and **Maia** (human-move models at 1100-1900),
-finds the habits that cost you the most, and turns them into spaced-repetition
-courses: your own mistakes, mates, tactical motifs, and opening repertoires
-(including niche gambits like the Halász).
+Terminal chess trainer. Run `kibitz` and you get a full-screen app where you:
 
-Everything is algorithmic. An LLM (Claude) is optional and only used to turn
-the computed facts into prose (`coach`, `explain`).
+- **Play bots**: Maia 1100-1900 (human-like, trained on lichess games), Stockfish at a chosen Elo, or a bot
+  that opens exactly like *your* real opponents did, then continues as Maia at your level.
+- **Practise the openings you actually face**: random lines sampled from your own lichess/chess.com games.
+  Opponents play what your opponents really played (smoothed with Maia); Stockfish judges each of your moves
+  and makes you retry the bad ones, which go into a review deck.
+- **Learn an opening**: Halász, Danish, Englund, Stafford and 17 other gambits/presets, built as a repertoire
+  (Stockfish for your moves, Maia for theirs) and drilled with spaced repetition.
+- **Solve puzzles**: the lichess puzzle DB, adaptive rating, your weakest themes first, a short lesson per theme.
+- **Train endgames**: 19 textbook positions (basic mates, opposition, Lucena, Philidor, Q vs P...) played
+  against full Stockfish with a win/draw goal, plus endgames and thrown wins from your own games.
+- **Drill situations from your games**: every mistake becomes a "find the move" card; repeat offenders;
+  "play it out from here" against Stockfish.
+- **Get personal advice**: rule-based, from Stockfish + Maia analysis of your games (what costs you the most,
+  which tactics you miss, which openings you score badly in). An LLM write-up is optional.
+
+Everything is algorithmic; Claude is only used if you ask the coach for prose.
 
 ## Install
 
@@ -23,7 +33,18 @@ nixpkgs default); use `.#kibitz-portable` on pre-Haswell CPUs.
 ## Quick start
 
 ```sh
-kibitz setup --lichess-user YOU --chesscom-user YOU --rating 1500   # downloads Maia nets
+kibitz setup --lichess-user YOU --chesscom-user YOU   # downloads Maia nets
+kibitz sync                         # fetch + analyse your games (also in the app)
+kibitz                              # the app
+```
+
+In the app: type moves (`e4`, `Nf3`, `e7e8q`) or click squares. With the move box empty, single keys are
+commands: `?` hint, `u` take back, `n` next, `s` show solution, `p` play on from here, `r` resign,
+`v` review a finished game, `t` flip, `esc` back.
+
+### CLI
+
+```sh
 kibitz import lichess --max 100
 kibitz import chesscom --max 100
 kibitz analyze --limit 100          # ~10 s/game at depth 18 on 22 workers
