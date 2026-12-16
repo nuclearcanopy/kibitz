@@ -12,7 +12,7 @@ the computed facts into prose (`coach`, `explain`).
 ## Install
 
 ```sh
-nix run github:<you>/kibitz -- --help        # or, from a checkout:
+nix run github:nuclearcanopy/kibitz -- --help        # or, from a checkout:
 nix build .#kibitz && ./result/bin/kibitz --help
 nix develop                                   # dev shell: python, stockfish, lc0, pytest
 ```
