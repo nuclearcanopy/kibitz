@@ -1,20 +1,15 @@
-# TUI
+# TUI (Rust, ratatui)
 
-- `modes.py` holds all training logic (BotGame, OpeningPractice, CardDrill, PuzzleDrill), UI-free and
-  blocking; `tui/app.py` screens call them from `run_worker(thread=True)` and apply results with
-  `call_from_thread`. Tests drive modes directly and the app via Textual's pilot.
-- `service.Hub` owns engines (one shared multi-thread Stockfish with an RLock, lazy MaiaPool, per-bot
-  1-thread Stockfish for UCI_Elo) and a thread-local SQLite connection per worker (WAL, check_same_thread off).
-- Eval cache: `Hub.analyse(persist=True)` stores lines in table `evals` keyed `fen|depth|multipv`; opening
-  practice uses it so repeated lines are instant.
-- Keys: the move Input is always focused. `MoveInput._on_key` turns single keys into actions only when the
-  box is empty; action keys (`? u n s p r v t`) never start a SAN/UCI move. Board widget is can_focus=False.
-- Endgame "win" goals fail only on a draw/loss result or wp < min(50, start - 25): shallow evals read
-  B+N mate as ~+3 (68%), so a fixed 60% threshold falsely failed correct play (caught by
-  tests/test_tui.py::test_endgame_goals_match_engine).
-- Endgame curriculum goals were checked with Stockfish 19 at depth 30 (2026-12-16). "wrong-bishop" is a
-  theoretical draw the engine overrates (+1.5) without tablebases.
-- Opening families: chess.com names have no ':'; `report.opening_family` cuts after the first
-  Opening/Game/Defense/Gambit/Attack word and drops apostrophes so both sites group together.
-- Textual RichLog defaults to min_width=78 (no wrapping in a narrow sidebar); set min_width=20.
-- Bot games are stored with source='bot': included in mistake decks, excluded from report/explorer stats.
+- Rewritten from Python/Textual on 2026-12-17 after feedback: colour, tiny pieces, drag-and-drop
+  and an unclear "learning mode" made it unusable. Keep it monochrome (only REVERSED/BOLD
+  modifiers, no colours; a test asserts every cell is Color::Reset), ASCII only, no drag.
+- Flow (app.rs): menu -> book (opponent follows the preset) -> coached plies until
+  max(2 * coach_moves, book + 8) -> quiet game vs Maia -> review with left/right.
+- All engine I/O is on the worker thread (worker.rs); the UI sends `Job`s and applies `Reply`s.
+  Replies carry the move list they were computed for; anything not matching the current game
+  (after undo) is dropped, so undo never needs to cancel jobs.
+- Command keys only fire with an empty input box and must never start a move: avoid a-h,
+  n b r q k o x. Current set: u s l w m t ? Esc.
+- Board sizes: big 7x3 art (>= 92x30), medium 5x2 art (>= 74x21), else letters. Light squares
+  are reverse video; black pieces are '#'-filled, white hollow.
+- Opponent moves never spoil the punishment: the coach says "mistake, find it" and `s` shows it.

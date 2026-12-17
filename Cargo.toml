@@ -1,0 +1,18 @@
+[package]
+name = "nixchess"
+version = "0.2.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+description = "Minimal terminal opening trainer: Stockfish coaching, then play it out against Maia"
+
+[dependencies]
+ratatui = "0.29"
+shakmaty = "0.27"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+ureq = { version = "2", features = ["json"] }
+anyhow = "1"
+
+[profile.release]
+lto = "thin"
