@@ -1,6 +1,8 @@
 # nixchess
 
-A minimal terminal opening trainer. Monochrome, ASCII pieces, keyboard first.
+A minimal terminal opening trainer. Monochrome, keyboard first. In kitty (or WezTerm, Ghostty) the
+board is grey pixel art with shaded pieces and drop shadows, drawn at your font's pixel size
+(GohuFont's 6x11 / 8x14 cell grid); elsewhere it falls back to ASCII pieces.
 
 1. Pick an opening (Italian, Ruy Lopez, London, Najdorf, Caro-Kann, a pile of gambits) or a free game.
 2. Play the book line; the opponent follows it.
@@ -35,7 +37,8 @@ and `lc0` installed. Without Maia nets or lc0, the opponent is Stockfish limited
 | key | |
 |---|---|
 | type + Enter | a move in SAN or UCI: `e4`, `nf3`, `exd5`, `O-O`, `e7e8q` |
-| click | a piece, then its square (arrows + space do the same) |
+| click | a piece, then its square (shift+arrows + space do the same) |
+| left / right | step through the game; play a move in a past position to replace yours (time travel) |
 | `u` | take back |
 | `s` | best move here, and why |
 | `l` | candidate moves: which are good, which are bad, and why |
@@ -61,6 +64,8 @@ hash_mb = 256
 level = 1500        # Maia rating, 1100..1900
 coach_moves = 12    # full moves the coach talks through before the game goes quiet
 model = "claude-opus-5-5"
+graphics = "auto"  # "kitty" forces pixel art, "ascii" disables it
+pixel_scale = 0     # screen pixels per art pixel; 0 = match the font
 ```
 
 Data (Maia nets, finished games as PGN) lives in `~/.local/share/nixchess/`. Set `NIXCHESS_HOME`

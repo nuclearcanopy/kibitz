@@ -497,6 +497,7 @@ name = "nixchess"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "flate2",
  "ratatui",
  "serde",
  "serde_json",

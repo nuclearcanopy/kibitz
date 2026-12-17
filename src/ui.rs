@@ -3,6 +3,7 @@ use crate::app::{summary, App, BoardGeom, Panel, Play, FREE_ITEMS};
 use crate::coach;
 use crate::game::Game;
 use crate::openings::OPENINGS;
+use crate::pixel;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::symbols::border;
@@ -62,15 +63,15 @@ fn letter(p: Piece) -> char {
     if p.color.is_white() { c.to_ascii_uppercase() } else { c }
 }
 
-#[derive(Default)]
-struct Marks {
-    cursor: Option<Square>,
-    selected: Option<Square>,
-    last: Vec<Square>,
-    targets: Vec<Square>,
+#[derive(Default, Clone, Hash)]
+pub struct Marks {
+    pub cursor: Option<Square>,
+    pub selected: Option<Square>,
+    pub last: Vec<Square>,
+    pub targets: Vec<Square>,
 }
 
-fn sq_at(col: u16, row: u16, flipped: bool) -> Square {
+pub fn sq_at(col: u16, row: u16, flipped: bool) -> Square {
     let (f, r) = if flipped { (7 - col, row) } else { (col, 7 - row) };
     Square::from_coords(File::new(f as u32), Rank::new(r as u32))
 }
@@ -152,16 +153,18 @@ fn board(f: &mut Frame, area: Rect, pos: &shakmaty::Chess, flipped: bool, size: 
     }
     lines.push(Line::raw(files));
     f.render_widget(Paragraph::new(lines), area);
-    BoardGeom { x: area.x + 2, y: area.y, cw, ch, flipped }
+    BoardGeom { x: area.x + 2, y: area.y, cw, ch, flipped, px: None }
 }
 
 pub fn draw(f: &mut Frame, app: &mut App) {
+    app.gfx_req = None;
     if app.play.is_some() {
         draw_play(f, app);
     } else {
         draw_menu(f, app);
     }
     if app.help {
+        app.gfx_req = None;
         draw_help(f);
     }
 }
@@ -235,15 +238,25 @@ fn draw_play(f: &mut Frame, app: &mut App) {
     } else {
         Size::Small
     };
+    // Pixel board at exactly the font's pixel size; ASCII if it doesn't fit with the panel.
+    let gfx = app.gfx.and_then(|(pw, ph)| {
+        let s = if app.cfg.pixel_scale > 0 { app.cfg.pixel_scale } else { pixel::font_scale(pw, ph) };
+        let px = (pixel::BOARD * s) as u16;
+        let (cw, chh) = (px.div_ceil(pw), px.div_ceil(ph));
+        (area.width >= cw + 5 + 30 && area.height >= chh + 5).then_some((s, cw, chh))
+    });
     let (cw, ch) = size.dims();
-    let (bw, bh) = (2 + 8 * cw, 8 * ch + 1);
+    let (bw, bh) = match gfx {
+        Some((_, gw, gh)) => (2 + gw, gh + 1),
+        None => (2 + 8 * cw, 8 * ch + 1),
+    };
     let [head, mid, status, input] = Layout::vertical([
         Constraint::Length(2), Constraint::Min(bh), Constraint::Length(1), Constraint::Length(1),
     ]).areas(area);
     let [left, right] = Layout::horizontal([Constraint::Length(bw + 3), Constraint::Min(20)]).areas(mid);
 
     // Header.
-    let shown = p.review.unwrap_or(p.game.ply());
+    let shown = p.view.unwrap_or(p.game.ply());
     let mut h = format!(" nixchess | {} | you: {} | vs maia {} | {}", p.name,
         if p.user.is_white() { "white" } else { "black" }, p.level, p.phase());
     if p.coach_visible() {
@@ -263,7 +276,7 @@ fn draw_play(f: &mut Frame, app: &mut App) {
         let uci = &p.game.uci[shown - 1];
         marks.last = [&uci[0..2], &uci[2..4]].iter().filter_map(|s| s.parse().ok()).collect();
     }
-    if p.review.is_none() {
+    if p.result.is_none() || p.view.is_some_and(|v| v < p.game.ply()) {
         marks.cursor = Some(p.cursor);
         marks.selected = p.selected;
         if let Some(from) = p.selected {
@@ -275,7 +288,26 @@ fn draw_play(f: &mut Frame, app: &mut App) {
         }
     }
     let barea = Rect { x: left.x + 1, y: left.y, width: bw.min(left.width), height: bh.min(left.height) };
-    let geom = board(f, barea, pos, p.user == Color::Black, size, &marks);
+    let flipped = p.user == Color::Black;
+    let geom = match (gfx, app.gfx) {
+        (Some((scale, _, gh)), Some((pw, ph))) => {
+            let sq_px = (pixel::SQ * scale) as u16;
+            let buf = f.buffer_mut();
+            for row in 0..8u16 {
+                let y = barea.y + (row * sq_px + sq_px / 2) / ph;
+                buf.set_string(barea.x, y, sq_at(0, row, flipped).rank().char().to_string(), Style::default());
+            }
+            for col in 0..8u16 {
+                let x = barea.x + 2 + (col * sq_px + sq_px / 2) / pw;
+                buf.set_string(x, barea.y + gh, sq_at(col, 0, flipped).file().char().to_string(), Style::default());
+            }
+            app.gfx_req = Some(pixel::Request {
+                col: barea.x + 2, row: barea.y, pos: pos.clone(), flipped, marks, scale,
+            });
+            BoardGeom { x: barea.x + 2, y: barea.y, cw: 1, ch: 1, flipped, px: Some((sq_px, pw, ph)) }
+        }
+        _ => board(f, barea, pos, flipped, size, &marks),
+    };
 
     // Panel: coach text on top, moves below.
     let [notes, moves] = Layout::vertical([Constraint::Min(4), Constraint::Length(5)]).areas(right);
@@ -285,7 +317,11 @@ fn draw_play(f: &mut Frame, app: &mut App) {
 
     f.render_widget(Paragraph::new(format!(" {}", app.status)), status);
     let prompt = if p.result.is_some() {
-        " left/right review   u take back   t again   Esc menu".to_string()
+        " left/right step through the game (move there to fix one)   t again   Esc menu".to_string()
+    } else if shown < p.game.ply() && p.game.positions[shown].turn() == p.user {
+        format!(" move> {}_   (replaces {}{}; End returns)", app.input, Game::num(shown), p.game.san[shown])
+    } else if shown < p.game.ply() {
+        " their move here: left/right to step, End returns".to_string()
     } else if p.your_turn() && !p.waiting {
         format!(" move> {}_", app.input)
     } else {
@@ -309,7 +345,7 @@ fn move_list(g: &Game, shown: usize) -> Vec<Line<'static>> {
 }
 
 fn panel_text(p: &Play) -> Vec<String> {
-    let shown = p.review.unwrap_or(p.game.ply());
+    let shown = p.view.unwrap_or(p.game.ply());
     let pos = &p.game.positions[shown];
     match p.panel {
         Panel::Hint => match p.analysis.get(shown).and_then(|a| a.as_ref()) {
@@ -341,6 +377,24 @@ fn coach_text(p: &Play, shown: usize) -> Vec<String> {
             match p.note(shown - 1) {
                 Some((_, t)) => out.extend(t),
                 None => out.push("Analysing...".into()),
+            }
+        }
+        return out;
+    }
+    if shown < p.game.ply() {
+        out.push(format!("Back at move {}. Play a different move to replace what happened next; End returns.", Game::num(shown)));
+        out.push(String::new());
+        if shown > 0 {
+            if let Some((_, t)) = p.note(shown - 1) {
+                out.extend(t);
+                out.push(String::new());
+            }
+        }
+        if p.game.positions[shown].turn() == p.user {
+            out.push("What you played here:".into());
+            match p.note(shown) {
+                Some((_, t)) => out.extend(t),
+                None => out.push(format!("{}{}", Game::num(shown), p.game.san[shown])),
             }
         }
         return out;
@@ -377,7 +431,9 @@ fn coach_text(p: &Play, shown: usize) -> Vec<String> {
 fn draw_help(f: &mut Frame) {
     let text = "\
 moves     type SAN or UCI and Enter (e4, Nf3, exd5, O-O, e7e8q)
-          or click a piece, then its square (arrows + space work too)
+          or click a piece, then its square (shift+arrows + space work too)
+left/right  step back and forth through the game; make a move in a
+          past position to replace what you played there (time travel)
 u         take back your last move
 s         best move here, and why
 l         candidate moves: which are good, which are bad, and why
@@ -399,7 +455,7 @@ left/right steps through the game with comments on every move.
 any key closes this";
     let a = f.area();
     let w = 76.min(a.width);
-    let h = 25.min(a.height);
+    let h = 27.min(a.height);
     let r = Rect { x: a.x + (a.width - w) / 2, y: a.y + (a.height - h) / 2, width: w, height: h };
     f.render_widget(Clear, r);
     f.render_widget(

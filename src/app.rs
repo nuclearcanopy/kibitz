@@ -1,4 +1,4 @@
-//! App state and input handling. Flow: menu -> book -> coached moves -> quiet game vs Maia -> review.
+//! App state and input handling. Flow: menu -> book -> coached moves -> quiet game vs Maia -> view.
 use crate::coach::{self, Grade, Verdict};
 use crate::config::Config;
 use crate::engine::{Line, Score};
@@ -49,6 +49,8 @@ pub struct BoardGeom {
     pub cw: u16,
     pub ch: u16,
     pub flipped: bool,
+    /// Pixel board: (square px, cell width px, cell height px).
+    pub px: Option<(u16, u16, u16)>,
 }
 
 pub struct Play {
@@ -73,7 +75,7 @@ pub struct Play {
     pub cursor: Square,
     pub selected: Option<Square>,
     /// Shown position index while reviewing a finished game.
-    pub review: Option<usize>,
+    pub view: Option<usize>,
     pub result: Option<String>,
     pub saved: Option<std::path::PathBuf>,
     pub level: u32,
@@ -94,6 +96,10 @@ pub struct App {
     pub tx: Sender<Reply>,
     pub downloading: bool,
     pub line_mode: LineMode,
+    /// Cell size in pixels when kitty graphics are on.
+    pub gfx: Option<(u16, u16)>,
+    /// Pixel board to place after this frame (set by ui::draw).
+    pub gfx_req: Option<crate::pixel::Request>,
 }
 
 pub const FREE_ITEMS: usize = 2;
@@ -102,6 +108,8 @@ impl Play {
     pub fn phase(&self) -> &'static str {
         if self.result.is_some() {
             "review"
+        } else if self.view.is_some() {
+            "history"
         } else if self.in_book {
             "book"
         } else if self.game.ply() < self.coach_until {
@@ -152,7 +160,8 @@ impl Play {
 impl App {
     pub fn new(cfg: Config, jobs: Sender<Job>, tx: Sender<Reply>) -> App {
         App { cfg, menu_sel: 0, play: None, input: String::new(), status: String::new(), help: false,
-              quit: false, geom: None, jobs, tx, downloading: false, line_mode: LineMode::Book }
+              quit: false, geom: None, jobs, tx, downloading: false, line_mode: LineMode::Book,
+              gfx: None, gfx_req: None }
     }
 
     pub fn menu_len() -> usize {
@@ -193,7 +202,7 @@ impl App {
         self.play = Some(Play {
             game: Game::default(), user, name, idea, in_book: !book.is_empty(), book, coach_until,
             coach_on: false, analysis: vec![None], prob: vec![None], book_move: vec![false], waiting: false,
-            lines: None, claude: None, panel: Panel::Coach, cursor: first, selected: None, review: None,
+            lines: None, claude: None, panel: Panel::Coach, cursor: first, selected: None, view: None,
             result: None, saved: None, level: self.cfg.level, avoid,
         });
         self.input.clear();
@@ -260,10 +269,22 @@ impl App {
     }
 
     pub fn user_move(&mut self, m: Move) {
-        let Some(p) = self.play.as_mut() else { return };
-        if !p.your_turn() || p.waiting || p.result.is_some() {
+        if let Err(e) = self.can_move() {
+            self.status = e;
             return;
         }
+        let mut replaced = None;
+        if let Some(p) = self.play.as_ref() {
+            let shown = Self::shown(p);
+            if shown < p.game.ply() {
+                replaced = Some(format!("{}{}", Game::num(shown), p.game.san[shown]));
+                self.rewind_to(shown);
+            }
+        }
+        if let Some(r) = replaced {
+            self.status = format!("Replaced {r}; playing on from here.");
+        }
+        let Some(p) = self.play.as_mut() else { return };
         let ply = p.game.ply();
         let uci = m.to_uci(CastlingMode::Standard).to_string();
         p.game.push(m);
@@ -293,7 +314,7 @@ impl App {
             None => if p.user == Color::White { "0-1" } else { "1-0" },
         };
         p.result = Some(text);
-        p.review = Some(p.game.ply());
+        p.view = Some(p.game.ply());
         p.panel = Panel::Coach;
         let you = "you".to_string();
         let opp = format!("maia {}", p.level);
@@ -307,13 +328,10 @@ impl App {
         }
     }
 
-    pub fn undo(&mut self) {
+    /// Cut the game back to `target` plies, dropping everything after it.
+    fn rewind_to(&mut self, target: usize) {
         let Some(p) = self.play.as_mut() else { return };
-        if p.game.ply() == 0 {
-            return;
-        }
-        p.game.pop();
-        while p.game.ply() > 0 && !p.your_turn() {
+        while p.game.ply() > target {
             p.game.pop();
         }
         let n = p.game.positions.len();
@@ -325,16 +343,53 @@ impl App {
         p.in_book = !p.book.is_empty() && ply < p.book.len() && p.game.uci[..] == p.book[..ply];
         p.waiting = false;
         p.result = None;
-        p.review = None;
+        p.view = None;
         p.saved = None;
         p.lines = None;
         p.selected = None;
         p.panel = Panel::Coach;
-        self.status = "Took back.".into();
         if p.analysis.get(ply).is_none_or(|a| a.is_none()) {
             self.analyse();
         }
+    }
+
+    pub fn undo(&mut self) {
+        let Some(p) = self.play.as_ref() else { return };
+        let ply = p.game.ply();
+        if ply == 0 {
+            return;
+        }
+        let mut target = ply - 1;
+        while target > 0 && p.game.positions[target].turn() != p.user {
+            target -= 1;
+        }
+        self.rewind_to(target);
+        self.status = "Took back.".into();
         self.opp_if_due();
+    }
+
+    /// Position on screen (a past one while stepping through history).
+    pub fn shown(p: &Play) -> usize {
+        p.view.unwrap_or(p.game.ply())
+    }
+
+    /// Whether you may move in the shown position; Err explains why not.
+    fn can_move(&self) -> Result<(), String> {
+        let Some(p) = self.play.as_ref() else { return Err(String::new()) };
+        let shown = Self::shown(p);
+        if shown < p.game.ply() {
+            if p.game.positions[shown].turn() != p.user {
+                return Err("That position has them to move; step left once more to change your move.".into());
+            }
+            return Ok(());
+        }
+        if p.result.is_some() {
+            return Err("Game over. Step back with left to fix a move, t restarts, Esc for the menu.".into());
+        }
+        if !p.your_turn() || p.waiting {
+            return Err("Wait for the opponent's move.".into());
+        }
+        Ok(())
     }
 
     pub fn on_reply(&mut self, r: Reply) {
@@ -392,7 +447,7 @@ impl App {
 
     fn why(&mut self) {
         let Some(p) = self.play.as_mut() else { return };
-        let shown = p.review.unwrap_or(p.game.ply());
+        let shown = p.view.unwrap_or(p.game.ply());
         if shown == 0 {
             self.status = "No move to explain yet.".into();
             return;
@@ -417,11 +472,14 @@ impl App {
     }
 
     fn click(&mut self, sq: Square) {
-        let Some(p) = self.play.as_mut() else { return };
-        if p.result.is_some() || p.waiting || !p.your_turn() {
+        if let Err(e) = self.can_move() {
+            if !e.is_empty() {
+                self.status = e;
+            }
             return;
         }
-        let pos = p.game.pos().clone();
+        let Some(p) = self.play.as_mut() else { return };
+        let pos = p.game.positions[Self::shown(p)].clone();
         let own = pos.board().piece_at(sq).is_some_and(|pc| pc.color == p.user);
         match p.selected {
             Some(from) if from == sq => p.selected = None,
@@ -458,7 +516,10 @@ impl App {
         if ev.column < g.x || ev.row < g.y {
             return;
         }
-        let (c, r) = ((ev.column - g.x) / g.cw, (ev.row - g.y) / g.ch);
+        let (c, r) = match g.px {
+            Some((sq, pw, ph)) => (((ev.column - g.x) * pw + pw / 2) / sq, ((ev.row - g.y) * ph + ph / 2) / sq),
+            None => ((ev.column - g.x) / g.cw, (ev.row - g.y) / g.ch),
+        };
         if c > 7 || r > 7 {
             return;
         }
@@ -493,7 +554,7 @@ impl App {
             }
             return;
         }
-        let reviewing = self.play.as_ref().is_some_and(|p| p.review.is_some());
+        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
         match k.code {
             KeyCode::Esc => { self.play = None; self.status.clear(); self.geom = None; }
             KeyCode::Char('?') => self.help = true,
@@ -518,15 +579,26 @@ impl App {
                 let item = self.menu_sel;
                 self.start(item);
             }
-            KeyCode::Left | KeyCode::Right if reviewing => {
+            KeyCode::Left | KeyCode::Right if !shift => {
                 let p = self.play.as_mut().unwrap();
-                let r = p.review.unwrap();
                 let n = p.game.ply();
-                p.review = Some(if k.code == KeyCode::Left { r.saturating_sub(1) } else { (r + 1).min(n) });
+                let cur = p.view.unwrap_or(n);
+                let next = if k.code == KeyCode::Left { cur.saturating_sub(1) } else { (cur + 1).min(n) };
+                p.view = if next == n && p.result.is_none() { None } else { Some(next) };
+                p.selected = None;
+                p.lines = None;
                 p.panel = Panel::Coach;
             }
-            KeyCode::Home if reviewing => self.play.as_mut().unwrap().review = Some(0),
-            KeyCode::End if reviewing => { let p = self.play.as_mut().unwrap(); p.review = Some(p.game.ply()); }
+            KeyCode::Home => {
+                let p = self.play.as_mut().unwrap();
+                p.view = Some(0);
+                p.selected = None;
+            }
+            KeyCode::End => {
+                let p = self.play.as_mut().unwrap();
+                p.view = if p.result.is_none() { None } else { Some(p.game.ply()) };
+                p.selected = None;
+            }
             KeyCode::Left => self.move_cursor(-1, 0),
             KeyCode::Right => self.move_cursor(1, 0),
             KeyCode::Up => self.move_cursor(0, 1),
@@ -549,16 +621,12 @@ impl App {
 
     fn submit(&mut self) {
         let text = std::mem::take(&mut self.input);
+        if let Err(e) = self.can_move() {
+            self.status = e;
+            return;
+        }
         let Some(p) = self.play.as_ref() else { return };
-        if p.result.is_some() {
-            self.status = "Game over. u takes back, t restarts, Esc for the menu.".into();
-            return;
-        }
-        if !p.your_turn() || p.waiting {
-            self.status = "Wait for the opponent's move.".into();
-            return;
-        }
-        match game::parse_move(p.game.pos(), &text) {
+        match game::parse_move(&p.game.positions[Self::shown(p)], &text) {
             Some(m) => { self.status.clear(); self.user_move(m) }
             None => self.status = format!("Not a legal move: {text}"),
         }
@@ -596,7 +664,7 @@ impl App {
     }
 }
 
-/// Summary of your moves for the review panel.
+/// Summary of your moves for the view panel.
 pub fn summary(p: &Play) -> Vec<String> {
     let mut counts = [0usize; 3];
     let mut worst: Vec<(f64, String)> = vec![];
@@ -768,6 +836,61 @@ mod tests {
         assert_ne!(p.game.uci[3], "e5d4", "opponent declined the gambit");
         assert!(a.status.contains("declined"), "{}", a.status);
         assert!(!p.in_book);
+    }
+
+    #[test]
+    fn time_travel_replaces_a_move() {
+        if !have("stockfish") {
+            return;
+        }
+        let (mut a, rx) = app();
+        a.start(0);
+        typed(&mut a, "e4");
+        settle(&mut a, &rx);
+        typed(&mut a, "a3");
+        settle(&mut a, &rx);
+        assert_eq!(a.play.as_ref().unwrap().game.ply(), 4);
+        for _ in 0..3 {
+            a.on_key(KeyEvent::from(KeyCode::Left));
+        }
+        assert_eq!(a.play.as_ref().unwrap().view, Some(1));
+        typed(&mut a, "d4");
+        assert!(a.status.contains("them to move"), "{}", a.status);
+        a.on_key(KeyEvent::from(KeyCode::Right));
+        assert_eq!(a.play.as_ref().unwrap().view, Some(2));
+        typed(&mut a, "Nf3");
+        settle(&mut a, &rx);
+        let p = a.play.as_ref().unwrap();
+        assert_eq!(p.game.san[2], "Nf3", "2.a3 replaced");
+        assert_eq!(p.game.ply(), 4, "opponent answered the new move");
+        assert_eq!(p.view, None, "back to live play");
+        assert!(p.analysis.iter().all(|x| x.is_some()));
+    }
+
+    #[test]
+    fn pixel_board_layout() {
+        let (jt, _jr) = mpsc::channel();
+        let (tx, _rx) = mpsc::channel();
+        let mut a = App::new(Config::default(), jt, tx);
+        a.start(0);
+        a.gfx = Some((12, 22)); // GohuFont 11 at 2x
+        render(&mut a, 160, 50);
+        let r = a.gfx_req.as_ref().expect("pixel board requested");
+        assert_eq!(r.scale, 2);
+        let g = a.geom.unwrap();
+        // Click the centre of e2, then e4, in pixel coordinates.
+        let at = |file: u16, rank: u16| {
+            let sq = (crate::pixel::SQ * 2) as u16;
+            let (x, y) = (file * sq + sq / 2, (7 - rank) * sq + sq / 2);
+            MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: g.x + x / 12, row: g.y + y / 22,
+                         modifiers: KeyModifiers::NONE }
+        };
+        a.on_mouse(at(4, 1));
+        a.on_mouse(at(4, 3));
+        assert_eq!(a.play.as_ref().unwrap().game.san, ["e4"]);
+        // Too small for the panel at any scale: ASCII fallback.
+        render(&mut a, 60, 20);
+        assert!(a.gfx_req.is_none());
     }
 
     #[test]

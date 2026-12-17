@@ -17,6 +17,10 @@ pub struct Config {
     pub coach_moves: usize,
     /// Claude model for `w` (why) explanations.
     pub model: String,
+    /// Board rendering: "auto" (kitty graphics when available), "kitty", or "ascii".
+    pub graphics: String,
+    /// Screen pixels per art pixel; 0 = match the font (GohuFont cell grid).
+    pub pixel_scale: usize,
 }
 
 impl Default for Config {
@@ -31,6 +35,8 @@ impl Default for Config {
             level: 1500,
             coach_moves: 12,
             model: "claude-opus-5-5".into(),
+            graphics: "auto".into(),
+            pixel_scale: 0,
         }
     }
 }

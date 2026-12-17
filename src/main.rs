@@ -5,6 +5,7 @@ mod engine;
 mod game;
 mod llm;
 mod openings;
+mod pixel;
 mod ui;
 mod worker;
 
@@ -72,16 +73,25 @@ fn tui(cfg: Config) -> Result<()> {
         let (cfg, tx) = (cfg.clone(), tx.clone());
         std::thread::spawn(move || worker::run(cfg, job_rx, tx));
     }
+    let graphics = pixel::enabled(&cfg.graphics);
     let mut app = app::App::new(cfg, job_tx, tx);
     let mut term = ratatui::init();
     execute!(std::io::stdout(), EnableMouseCapture)?;
+    let mut kitty = pixel::Kitty::default();
     let res = (|| -> Result<()> {
         while !app.quit {
+            app.gfx = if graphics { pixel::cell_px() } else { None };
             term.draw(|f| ui::draw(f, &mut app))?;
+            let mut out = std::io::stdout();
+            match &app.gfx_req {
+                Some(r) => kitty.show(&mut out, r)?,
+                None => kitty.hide(&mut out)?,
+            }
             if event::poll(Duration::from_millis(40))? {
                 match event::read()? {
                     Event::Key(k) if k.kind == KeyEventKind::Press => app.on_key(k),
                     Event::Mouse(m) => app.on_mouse(m),
+                    Event::Resize(..) => kitty.invalidate(),
                     _ => {}
                 }
             }
@@ -91,6 +101,7 @@ fn tui(cfg: Config) -> Result<()> {
         }
         Ok(())
     })();
+    let _ = kitty.hide(&mut std::io::stdout());
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
     ratatui::restore();
     res
