@@ -44,7 +44,9 @@ and `lc0` installed. Without Maia nets or lc0, the opponent is Stockfish limited
 | `t` | restart the opening |
 | Esc / `?` | menu / help |
 
-In the menu, left/right sets the opponent rating and `d` downloads the Maia nets.
+In the menu, left/right sets the opponent rating, `d` downloads the Maia nets, and Tab picks
+whether the opponent follows the book, declines it (a human alternative at their last book move,
+e.g. Halasz Gambit declined: anything but 2...exd4), or randomly does either.
 
 ## Config
 

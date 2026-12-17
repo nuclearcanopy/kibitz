@@ -17,6 +17,31 @@ pub enum Panel {
     Claude,
 }
 
+/// How the opponent treats the book line.
+#[derive(Clone, Copy, PartialEq)]
+pub enum LineMode {
+    Book,
+    Declined,
+    Random,
+}
+
+impl LineMode {
+    pub fn word(self) -> &'static str {
+        match self {
+            LineMode::Book => "they follow the book",
+            LineMode::Declined => "they decline (deviate at their last book move)",
+            LineMode::Random => "random: follow or decline",
+        }
+    }
+    fn next(self) -> LineMode {
+        match self {
+            LineMode::Book => LineMode::Declined,
+            LineMode::Declined => LineMode::Random,
+            LineMode::Random => LineMode::Book,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct BoardGeom {
     pub x: u16,
@@ -52,6 +77,8 @@ pub struct Play {
     pub result: Option<String>,
     pub saved: Option<std::path::PathBuf>,
     pub level: u32,
+    /// (ply, book move) the opponent declines instead of playing.
+    pub avoid: Option<(usize, String)>,
 }
 
 pub struct App {
@@ -66,6 +93,7 @@ pub struct App {
     pub jobs: Sender<Job>,
     pub tx: Sender<Reply>,
     pub downloading: bool,
+    pub line_mode: LineMode,
 }
 
 pub const FREE_ITEMS: usize = 2;
@@ -124,7 +152,7 @@ impl Play {
 impl App {
     pub fn new(cfg: Config, jobs: Sender<Job>, tx: Sender<Reply>) -> App {
         App { cfg, menu_sel: 0, play: None, input: String::new(), status: String::new(), help: false,
-              quit: false, geom: None, jobs, tx, downloading: false }
+              quit: false, geom: None, jobs, tx, downloading: false, line_mode: LineMode::Book }
     }
 
     pub fn menu_len() -> usize {
@@ -147,13 +175,26 @@ impl App {
                 (o.color, o.name.to_string(), o.idea.to_string(), book)
             }
         };
+        let mut book = book;
+        let decline = match self.line_mode {
+            LineMode::Book => false,
+            LineMode::Declined => true,
+            LineMode::Random => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.subsec_nanos() % 2 == 0).unwrap_or(false),
+        };
+        let opp_parity = if user == Color::White { 1 } else { 0 };
+        let avoid = (0..book.len()).rev().find(|i| i % 2 == opp_parity).filter(|_| decline)
+            .map(|i| (i, book[i].clone()));
+        if let Some((i, _)) = &avoid {
+            book.truncate(*i);
+        }
         let coach_until = (self.cfg.coach_moves * 2).max(book.len() + 8);
         let first = if user == Color::White { Square::E2 } else { Square::E7 };
         self.play = Some(Play {
             game: Game::default(), user, name, idea, in_book: !book.is_empty(), book, coach_until,
             coach_on: false, analysis: vec![None], prob: vec![None], book_move: vec![false], waiting: false,
             lines: None, claude: None, panel: Panel::Coach, cursor: first, selected: None, review: None,
-            result: None, saved: None, level: self.cfg.level,
+            result: None, saved: None, level: self.cfg.level, avoid,
         });
         self.input.clear();
         self.status.clear();
@@ -213,7 +254,8 @@ impl App {
             p.in_book = false;
             p.waiting = true;
             let explore = ply < p.coach_until;
-            let _ = self.jobs.send(Job::Opp { moves: p.game.uci.clone(), explore, level: p.level });
+            let avoid = p.avoid.as_ref().filter(|a| a.0 == ply).map(|a| a.1.clone());
+            let _ = self.jobs.send(Job::Opp { moves: p.game.uci.clone(), explore, level: p.level, avoid });
         }
     }
 
@@ -327,6 +369,11 @@ impl App {
                 p.game.push(m);
                 p.ensure_len();
                 p.prob[ply] = prob;
+                if let Some((i, book_mv)) = p.avoid.clone().filter(|a| a.0 == ply) {
+                    let pos = &p.game.positions[i];
+                    self.status = format!("They declined: {}{} instead of the book move {}.",
+                        Game::num(i), game::san_of(pos, &p.game.uci[i]), game::san_of(pos, &book_mv));
+                }
                 self.after_move();
             }
             Reply::Lines { moves, cands } => {
@@ -541,6 +588,7 @@ impl App {
                     let _ = tx.send(Reply::Status(msg));
                 });
             }
+            KeyCode::Tab => self.line_mode = self.line_mode.next(),
             KeyCode::Char('?') => self.help = true,
             KeyCode::Enter | KeyCode::Char(' ') => self.start(self.menu_sel),
             _ => {}
@@ -698,6 +746,28 @@ mod tests {
             let s: String = buf.content().iter().map(|c| c.symbol()).collect();
             assert!(s.contains("nixchess"));
         }
+    }
+
+    #[test]
+    fn halasz_declined() {
+        if !have("stockfish") {
+            return;
+        }
+        let (mut a, rx) = app();
+        let halasz = FREE_ITEMS + OPENINGS.iter().position(|o| o.name == "Halasz Gambit").unwrap();
+        a.menu_sel = halasz;
+        a.line_mode = LineMode::Declined;
+        a.start(halasz);
+        typed(&mut a, "e4");
+        settle(&mut a, &rx);
+        assert_eq!(a.play.as_ref().unwrap().game.san[1], "e5", "book until the decline point");
+        typed(&mut a, "d4");
+        settle(&mut a, &rx);
+        let p = a.play.as_ref().unwrap();
+        assert_eq!(p.game.ply(), 4);
+        assert_ne!(p.game.uci[3], "e5d4", "opponent declined the gambit");
+        assert!(a.status.contains("declined"), "{}", a.status);
+        assert!(!p.in_book);
     }
 
     #[test]

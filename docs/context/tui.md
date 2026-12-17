@@ -3,7 +3,8 @@
 - Rewritten from Python/Textual on 2026-12-17 after feedback: colour, tiny pieces, drag-and-drop
   and an unclear "learning mode" made it unusable. Keep it monochrome (only REVERSED/BOLD
   modifiers, no colours; a test asserts every cell is Color::Reset), ASCII only, no drag.
-- Flow (app.rs): menu -> book (opponent follows the preset) -> coached plies until
+- Flow (app.rs): menu -> book (opponent follows the preset, or with Tab=declined avoids its
+  last book move via `Job::Opp.avoid`) -> coached plies until
   max(2 * coach_moves, book + 8) -> quiet game vs Maia -> review with left/right.
 - All engine I/O is on the worker thread (worker.rs); the UI sends `Job`s and applies `Reply`s.
   Replies carry the move list they were computed for; anything not matching the current game

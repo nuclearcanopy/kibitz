@@ -201,6 +201,8 @@ fn draw_menu(f: &mut Frame, app: &App) {
         desc.push(Line::raw(numbered(o.moves)));
         desc.push(Line::raw(""));
         desc.push(Line::raw(o.idea));
+        desc.push(Line::raw(""));
+        desc.push(Line::raw(format!("line: {}  (tab)", app.line_mode.word())));
     } else {
         desc.push(Line::from(bold("free game")));
         desc.push(Line::raw(""));
@@ -213,7 +215,7 @@ fn draw_menu(f: &mut Frame, app: &App) {
         desc.push(Line::raw("maia net missing: press d to download (otherwise Stockfish plays at that Elo)"));
     }
     f.render_widget(Paragraph::new(desc).wrap(Wrap { trim: false }), info);
-    f.render_widget(Paragraph::new("enter play   up/down choose   left/right opponent rating   d download maia   ? help   q quit"), foot);
+    f.render_widget(Paragraph::new("enter play   up/down choose   tab book/declined   left/right rating   d download maia   ? help   q quit"), foot);
     f.render_widget(Paragraph::new(app.status.clone()), status);
 }
 
@@ -385,6 +387,9 @@ m         mute / unmute the coach
 t         restart this opening
 Esc       back to the menu        Ctrl-C quit
 
+In the menu, tab picks whether the opponent follows the book or
+declines it (plays a human alternative at their last book move).
+
 Flow: you play the book line (the opponent follows it), then the coach
 explains each move for a while: your mistakes with the refutation, the
 opponent's popular replies and whether they are good. After that the
@@ -394,7 +399,7 @@ left/right steps through the game with comments on every move.
 any key closes this";
     let a = f.area();
     let w = 76.min(a.width);
-    let h = 22.min(a.height);
+    let h = 25.min(a.height);
     let r = Rect { x: a.x + (a.width - w) / 2, y: a.y + (a.height - h) / 2, width: w, height: h };
     f.render_widget(Clear, r);
     f.render_widget(

@@ -7,7 +7,8 @@ pub enum Job {
     /// Coach analysis of the position after `moves`.
     Analyse { moves: Vec<String> },
     /// Opponent move. `explore`: sample popular human moves (shows you different lines).
-    Opp { moves: Vec<String>, explore: bool, level: u32 },
+    /// `avoid`: a move the opponent must not play (declining the book line).
+    Opp { moves: Vec<String>, explore: bool, level: u32, avoid: Option<String> },
     /// Candidate moves with evals for the line explorer.
     Lines { moves: Vec<String> },
 }
@@ -88,7 +89,7 @@ pub fn run(cfg: Config, jobs: Receiver<Job>, tx: Sender<Reply>) {
                 let lines = sf.analyse(&moves, d, 3)?;
                 Ok(Reply::Analysis { moves, lines })
             }
-            Job::Opp { moves, explore, level } => {
+            Job::Opp { moves, explore, level, avoid } => {
                 let level = nearest_level(level);
                 if maia.as_ref().map(|m| m.0) != Some(level) {
                     maia = None;
@@ -104,7 +105,8 @@ pub fn run(cfg: Config, jobs: Receiver<Job>, tx: Sender<Reply>) {
                     }
                 }
                 if let Some((_, m)) = maia.as_mut() {
-                    let policy = normalized(m.policy(&moves)?, &moves);
+                    let mut policy = normalized(m.policy(&moves)?, &moves);
+                    policy.retain(|x| Some(&x.0) != avoid.as_ref());
                     if let Some((mv, p)) = pick(&policy, explore, rng.next()) {
                         return Ok(Reply::Opp { moves, mv, prob: Some(p) });
                     }
@@ -112,7 +114,13 @@ pub fn run(cfg: Config, jobs: Receiver<Job>, tx: Sender<Reply>) {
                 if bot.is_none() {
                     bot = Some(Stockfish::new(&cfg.stockfish, 1, 16)?);
                 }
-                let mv = bot.as_mut().unwrap().play_elo(&moves, level)?;
+                let mut mv = bot.as_mut().unwrap().play_elo(&moves, level)?;
+                if Some(&mv) == avoid.as_ref() {
+                    let alt = sf.analyse(&moves, 10, 3)?;
+                    if let Some(l) = alt.iter().find(|l| Some(&l.pv[0]) != avoid.as_ref()) {
+                        mv = l.pv[0].clone();
+                    }
+                }
                 Ok(Reply::Opp { moves, mv, prob: None })
             }
             Job::Lines { moves } => {
