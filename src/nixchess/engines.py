@@ -238,7 +238,7 @@ class MaiaPool:
             if level not in self._nets:
                 w = self.dir / f"maia-{level}.pb.gz"
                 if not w.exists():
-                    raise FileNotFoundError(f"{w} missing; run `kibitz setup`")
+                    raise FileNotFoundError(f"{w} missing; run `nixchess setup`")
                 self._nets[level] = Maia(self.lc0, w)
             return self._nets[level]
 
@@ -255,7 +255,7 @@ def download_maia(maia_dir: Path, levels=MAIA_LEVELS, log=print) -> None:
         if dest.exists():
             continue
         log(f"downloading maia-{lv}")
-        req = urllib.request.Request(MAIA_URL.format(level=lv), headers={"User-Agent": "kibitz"})
+        req = urllib.request.Request(MAIA_URL.format(level=lv), headers={"User-Agent": "nixchess"})
         with urllib.request.urlopen(req, timeout=60) as r:
             data = r.read()
         gzip.decompress(data)  # validate before writing

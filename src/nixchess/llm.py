@@ -1,7 +1,7 @@
 """Optional natural-language coaching on top of engine facts (Claude API).
 
 The model never analyses positions itself: it only verbalises the numbers,
-lines and motif tags that Stockfish/Maia/kibitz already computed.
+lines and motif tags that Stockfish/Maia/nixchess already computed.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ Rules:
 - Quote moves exactly in the SAN given.
 - Win% is from the player's point of view; "lost" means win% thrown away.
 - Prioritise: the 2-3 habits costing the most points first, with the evidence.
-- Give concrete, checkable training actions (which kibitz course to drill,
+- Give concrete, checkable training actions (which nixchess course to drill,
   which thought-process check to add before moving), not generic advice.
 - Plain text, short headed sections, no tables."""
 
@@ -71,7 +71,7 @@ def coach_prompt(report: dict, focus: str | None = None) -> str:
     for w in slim.get("worst", []):
         w["board"] = str(chess.Board(w["fen"]))
     ask = ("Write my coaching report: what to fix first, why (cite the numbers), and a 2-week training "
-           "plan using these kibitz course types: mistakes, mates, motif <tag>, repeat, opening <preset>.")
+           "plan using these nixchess course types: mistakes, mates, motif <tag>, repeat, opening <preset>.")
     if focus:
         ask += f"\nI especially want to work on: {focus}"
     return f"{ask}\n\nPlayer profile (JSON):\n{json.dumps(slim, indent=1)}"

@@ -181,7 +181,7 @@ def _maia_profile(um) -> dict:
 
 def render(rep: dict) -> str:
     if not rep.get("games"):
-        return "No analysed games. Run `kibitz import ...` then `kibitz analyze`."
+        return "No analysed games. Run `nixchess import ...` then `nixchess analyze`."
     L = []
     w, b = rep["results"]["white"], rep["results"]["black"]
     L.append(f"Games analysed: {rep['games']}   moves: {rep['user_moves']}")

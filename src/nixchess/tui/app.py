@@ -1,4 +1,4 @@
-"""kibitz TUI: play, practise, and get coached, all in the terminal."""
+"""nixchess TUI: play, practise, and get coached, all in the terminal."""
 from __future__ import annotations
 
 import random
@@ -198,7 +198,7 @@ class PlayScreen(Screen):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.title = "kibitz"
+        self.title = "nixchess"
         self._apply(self.mode.intro())
         self.query_one(MoveInput).focus()
         self._run(lambda: [])
@@ -354,7 +354,7 @@ class HomeScreen(Screen):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.title = "kibitz"
+        self.title = "nixchess"
         self.sub_title = "chess coach"
         self.query_one("#menu").focus()
         self.load()
@@ -462,8 +462,8 @@ class AdviceScreen(Screen):
 
 # ── app ──────────────────────────────────────────────────────────────────
 
-class KibitzApp(App):
-    TITLE = "kibitz"
+class NixchessApp(App):
+    TITLE = "nixchess"
     CSS = ".title { text-style: bold; padding: 1 1 0 1; }"
 
     def __init__(self, hub: Hub | None = None):
@@ -606,7 +606,7 @@ class KibitzApp(App):
         def job(say, prog):
             pool = hub.maia
             if pool is None:
-                say("Maia nets missing: run `kibitz setup`.")
+                say("Maia nets missing: run `nixchess setup`.")
                 return None
             say(f"Building {key} as {color}: Stockfish picks your moves, Maia {MaiaPool.nearest(level)} predicts "
                 "your opponents. This takes a few minutes the first time.")
@@ -770,4 +770,4 @@ def _sample_line(ex: Explorer, me: chess.Color, plies: int, rng=random) -> chess
 
 
 def run() -> None:
-    KibitzApp().run()
+    NixchessApp().run()

@@ -3,11 +3,11 @@ import shutil
 import chess
 import pytest
 
-from kibitz import config, endgames, fetch, puzzles
-from kibitz.bots import Bot
-from kibitz.explorer import Explorer
-from kibitz.modes import BotGame, CardDrill, Goal, OpeningPractice, PuzzleDrill
-from kibitz.service import Hub
+from nixchess import config, endgames, fetch, puzzles
+from nixchess.bots import Bot
+from nixchess.explorer import Explorer
+from nixchess.modes import BotGame, CardDrill, Goal, OpeningPractice, PuzzleDrill
+from nixchess.service import Hub
 
 needs_sf = pytest.mark.skipif(not shutil.which("stockfish"), reason="stockfish not on PATH")
 
@@ -32,7 +32,7 @@ class FirstBot(Bot):
 
 @pytest.fixture
 def hub(tmp_path, monkeypatch):
-    monkeypatch.setenv("KIBITZ_HOME", str(tmp_path))
+    monkeypatch.setenv("NIXCHESS_HOME", str(tmp_path))
     cfg = config.load()
     cfg.lichess_user = "me"
     cfg.threads = 4
@@ -50,7 +50,7 @@ def test_endgame_positions_valid():
 
 @needs_sf
 def test_endgame_goals_match_engine():
-    from kibitz.engines import Stockfish
+    from nixchess.engines import Stockfish
     sf = Stockfish("stockfish", 8, 256)
     try:
         for e in endgames.CURRICULUM:
@@ -151,10 +151,10 @@ def test_card_drill_line(hub):
 # ── TUI (headless) ───────────────────────────────────────────────────────
 
 async def test_tui_home_and_bot_game(hub):
-    from kibitz.tui.app import KibitzApp, PlayScreen
-    from kibitz.tui.board import BoardWidget
+    from nixchess.tui.app import NixchessApp, PlayScreen
+    from nixchess.tui.board import BoardWidget
 
-    app = KibitzApp(hub)
+    app = NixchessApp(hub)
     async with app.run_test(size=(140, 45)) as pilot:
         await pilot.pause()
         assert app.screen.__class__.__name__ == "HomeScreen"
@@ -201,15 +201,15 @@ def test_show_reveals_whole_line(hub):
 
 
 @pytest.mark.skipif(not (shutil.which("lc0") and shutil.which("stockfish") and __import__("os").environ.get(
-    "KIBITZ_TEST_MAIA")), reason="needs engines + maia nets")
+    "NIXCHESS_TEST_MAIA")), reason="needs engines + maia nets")
 async def test_tui_learn_opening_flow(hub, monkeypatch):
     import os
-    from kibitz.tui import app as appmod
+    from nixchess.tui import app as appmod
     hub.cfg.maia_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy(os.path.join(os.environ["KIBITZ_TEST_MAIA"], "maia-1500.pb.gz"), hub.cfg.maia_dir)
+    shutil.copy(os.path.join(os.environ["NIXCHESS_TEST_MAIA"], "maia-1500.pb.gz"), hub.cfg.maia_dir)
     real = appmod.Builder
     monkeypatch.setattr(appmod, "Builder", lambda *a, **k: real(*a, **{**k, "my_moves": 2, "depth": 8}))
-    app = appmod.KibitzApp(hub)
+    app = appmod.NixchessApp(hub)
     async with app.run_test(size=(140, 45)) as pilot:
         await pilot.pause()
         app._gambit("halasz")

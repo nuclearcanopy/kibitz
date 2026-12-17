@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "kibitz"
+name = "nixchess"
 version = "0.1.0"
 description = "Terminal chess coach: Stockfish + Maia analysis, personalized courses, spaced-repetition drills"
 license = "AGPL-3.0-or-later"
@@ -12,7 +12,7 @@ requires-python = ">=3.12"
 dependencies = ["chess>=1.10", "anthropic>=1.0", "textual>=1.0"]
 
 [project.scripts]
-kibitz = "kibitz.cli:main"
+nixchess = "nixchess.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

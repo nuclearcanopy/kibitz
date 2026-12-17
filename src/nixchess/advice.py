@@ -35,7 +35,7 @@ class Advice:
 
 def build(rep: dict) -> list[Advice]:
     if not rep.get("games"):
-        return [Advice("Sync your games first", "Import and analyse your lichess/chess.com games so kibitz can "
+        return [Advice("Sync your games first", "Import and analyse your lichess/chess.com games so nixchess can "
                        "find your patterns.", "sync")]
     out: list[Advice] = []
     ph = rep.get("phases", {})

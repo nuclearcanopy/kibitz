@@ -8,10 +8,10 @@ from pathlib import Path
 
 
 def _home() -> tuple[Path, Path]:
-    if root := os.environ.get("KIBITZ_HOME"):
+    if root := os.environ.get("NIXCHESS_HOME"):
         return Path(root), Path(root)
-    cfg = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kibitz"
-    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "kibitz"
+    cfg = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "nixchess"
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "nixchess"
     return cfg, data
 
 
@@ -39,7 +39,7 @@ class Config:
 
     @property
     def db_path(self) -> Path:
-        return self.data_dir / "kibitz.db"
+        return self.data_dir / "nixchess.db"
 
     @property
     def maia_dir(self) -> Path:

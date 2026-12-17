@@ -218,7 +218,7 @@ class BotGame(Mode):
         for mv in self.board.move_stack[len(self.start.move_stack):]:
             node = node.add_variation(mv)
         you, them = "You", self.bot.name
-        g.headers.update({"Event": "kibitz bot game", "White": you if self.user else them,
+        g.headers.update({"Event": "nixchess bot game", "White": you if self.user else them,
                           "Black": them if self.user else you, "Date": datetime.now().strftime("%Y.%m.%d")})
         o = self.board.outcome(claim_draw=True)
         if o:

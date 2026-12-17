@@ -182,7 +182,7 @@ def walk(tree: Tree):
 def to_pgn(tree: Tree, title: str) -> str:
     game = chess.pgn.Game()
     game.headers["Event"] = title
-    game.headers["Site"] = "kibitz"
+    game.headers["Site"] = "nixchess"
     node = game
     for mv in tree.start:
         node = node.add_variation(mv)

@@ -6,19 +6,19 @@ from pathlib import Path
 import chess
 import pytest
 
-from kibitz import courses, db, fetch, report
-from kibitz.analyze import analyze_game, classify, move_accuracy
-from kibitz.engines import Line, MaiaPool, Stockfish, win_pct
-from kibitz.motifs import is_fork, mate_pattern, phase_of, pin_or_skewer, tag_mistake
-from kibitz.openings import PRESETS, Builder, parse_line, to_pgn, walk
-from kibitz.train import Judge, run_card, sm2
+from nixchess import courses, db, fetch, report
+from nixchess.analyze import analyze_game, classify, move_accuracy
+from nixchess.engines import Line, MaiaPool, Stockfish, win_pct
+from nixchess.motifs import is_fork, mate_pattern, phase_of, pin_or_skewer, tag_mistake
+from nixchess.openings import PRESETS, Builder, parse_line, to_pgn, walk
+from nixchess.train import Judge, run_card, sm2
 
 M = chess.Move.from_uci
 
 
 @pytest.fixture
 def con(tmp_path, monkeypatch):
-    monkeypatch.setenv("KIBITZ_HOME", str(tmp_path))
+    monkeypatch.setenv("NIXCHESS_HOME", str(tmp_path))
     return db.connect(tmp_path / "k.db")
 
 
@@ -170,7 +170,7 @@ needs_engines = pytest.mark.skipif(not shutil.which("stockfish"), reason="stockf
 def test_real_analysis_pipeline(con):
     fetch.store(con, "lichess", [PGN.replace('[White "me"]', '[White "them2"]').replace('[Black "them"]', '[Black "me"]')], {"me"})
     sf = Stockfish("stockfish", 2, 64)
-    maia = MaiaPool("lc0", Path(os.environ.get("KIBITZ_TEST_MAIA", "/nonexistent")))
+    maia = MaiaPool("lc0", Path(os.environ.get("NIXCHESS_TEST_MAIA", "/nonexistent")))
     try:
         plies = analyze_game(con, 1, sf, maia if maia.available() and shutil.which("lc0") else None, 1500, 10)
     finally:
@@ -185,13 +185,13 @@ def test_real_analysis_pipeline(con):
     assert rep["games"] == 1 and rep["motifs"]
     assert courses.build_mistakes(con) >= 1
     assert courses.build_mates(con, puzzles=0) >= 1  # the "defend" card
-    if os.environ.get("KIBITZ_TEST_MAIA"):
+    if os.environ.get("NIXCHESS_TEST_MAIA"):
         assert json.loads(nf6["maia"])  # per-level probabilities recorded
 
 
-@pytest.mark.skipif(not (shutil.which("lc0") and os.environ.get("KIBITZ_TEST_MAIA")), reason="needs lc0 + maia nets")
+@pytest.mark.skipif(not (shutil.which("lc0") and os.environ.get("NIXCHESS_TEST_MAIA")), reason="needs lc0 + maia nets")
 def test_maia_policy():
-    pool = MaiaPool("lc0", Path(os.environ["KIBITZ_TEST_MAIA"]))
+    pool = MaiaPool("lc0", Path(os.environ["NIXCHESS_TEST_MAIA"]))
     try:
         b = chess.Board()
         b.push_san("e4")

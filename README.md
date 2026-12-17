@@ -1,6 +1,6 @@
-# kibitz
+# nixchess
 
-Terminal chess trainer. Run `kibitz` and you get a full-screen app where you:
+Terminal chess trainer. Run `nixchess` and you get a full-screen app where you:
 
 - **Play bots**: Maia 1100-1900 (human-like, trained on lichess games), Stockfish at a chosen Elo, or a bot
   that opens exactly like *your* real opponents did, then continues as Maia at your level.
@@ -22,20 +22,20 @@ Everything is algorithmic; Claude is only used if you ask the coach for prose.
 ## Install
 
 ```sh
-nix run github:nuclearcanopy/kibitz -- --help        # or, from a checkout:
-nix build .#kibitz && ./result/bin/kibitz --help
+nix run github:nuclearcanopy/nixchess -- --help        # or, from a checkout:
+nix build .#nixchess && ./result/bin/nixchess --help
 nix develop                                   # dev shell: python, stockfish, lc0, pytest
 ```
 
-`kibitz` ships Stockfish built for `x86-64-bmi2` (about 2x faster than the
-nixpkgs default); use `.#kibitz-portable` on pre-Haswell CPUs.
+`nixchess` ships Stockfish built for `x86-64-bmi2` (about 2x faster than the
+nixpkgs default); use `.#nixchess-portable` on pre-Haswell CPUs.
 
 ## Quick start
 
 ```sh
-kibitz setup --lichess-user YOU --chesscom-user YOU   # downloads Maia nets
-kibitz sync                         # fetch + analyse your games (also in the app)
-kibitz                              # the app
+nixchess setup --lichess-user YOU --chesscom-user YOU   # downloads Maia nets
+nixchess sync                         # fetch + analyse your games (also in the app)
+nixchess                              # the app
 ```
 
 In the app: type moves (`e4`, `Nf3`, `e7e8q`) or click squares. With the move box empty, single keys are
@@ -45,22 +45,22 @@ commands: `?` hint, `u` take back, `n` next, `s` show solution, `p` play on from
 ### CLI
 
 ```sh
-kibitz import lichess --max 100
-kibitz import chesscom --max 100
-kibitz analyze --limit 100          # ~10 s/game at depth 18 on 22 workers
-kibitz report                       # weakness profile
-kibitz course build plan            # builds the courses your report calls for
-kibitz opening build halasz         # repertoire course (see `kibitz opening presets`)
-kibitz train                        # drill everything due
+nixchess import lichess --max 100
+nixchess import chesscom --max 100
+nixchess analyze --limit 100          # ~10 s/game at depth 18 on 22 workers
+nixchess report                       # weakness profile
+nixchess course build plan            # builds the courses your report calls for
+nixchess opening build halasz         # repertoire course (see `nixchess opening presets`)
+nixchess train                        # drill everything due
 ```
 
 Optional:
 
 ```sh
-kibitz puzzles import               # lichess puzzle DB, filtered to your rating (+-400)
-kibitz review 12                    # one game's mistakes, with Maia likelihoods
-ANTHROPIC_API_KEY=... kibitz coach  # written report + 2-week plan from your profile
-ANTHROPIC_API_KEY=... kibitz explain 12 37
+nixchess puzzles import               # lichess puzzle DB, filtered to your rating (+-400)
+nixchess review 12                    # one game's mistakes, with Maia likelihoods
+ANTHROPIC_API_KEY=... nixchess coach  # written report + 2-week plan from your profile
+ANTHROPIC_API_KEY=... nixchess explain 12 37
 ```
 
 ## How it works
@@ -79,20 +79,20 @@ ANTHROPIC_API_KEY=... kibitz explain 12 37
 
 `setup`, `config`, `import {lichess,chesscom,pgn}`, `analyze`, `games`, `review`,
 `report [--json]`, `opening {build,presets,export}`, `course {list,build,delete,motifs}`,
-`puzzles import`, `train`, `coach`, `explain`. Run `kibitz <cmd> -h` for options.
+`puzzles import`, `train`, `coach`, `explain`. Run `nixchess <cmd> -h` for options.
 
 Course builders: `mistakes [--phase P] [--min-class C]`, `mates`, `repeat`,
 `motif --tag TAG`, `plan`.
 
 ## Data
 
-Config `~/.config/kibitz/config.toml`, data (SQLite, Maia nets)
-`~/.local/share/kibitz/`. Set `KIBITZ_HOME` to keep both in one directory.
+Config `~/.config/nixchess/config.toml`, data (SQLite, Maia nets)
+`~/.local/share/nixchess/`. Set `NIXCHESS_HOME` to keep both in one directory.
 
 ## Tests
 
 ```sh
-nix develop -c pytest          # KIBITZ_TEST_MAIA=<dir with maia-1500.pb.gz> enables the Maia test
+nix develop -c pytest          # NIXCHESS_TEST_MAIA=<dir with maia-1500.pb.gz> enables the Maia test
 ```
 
 ## License

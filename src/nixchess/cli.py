@@ -1,4 +1,4 @@
-"""kibitz command line."""
+"""nixchess command line."""
 from __future__ import annotations
 
 import argparse
@@ -54,7 +54,7 @@ def cmd_setup(a):
             cfg.set(k, str(v))
     print(f"config: {cfg.save()}")
     for exe in (cfg.stockfish, cfg.lc0):
-        print(f"{exe:<10} {shutil.which(exe) or 'NOT FOUND (install it or set the path with `kibitz config`)'}")
+        print(f"{exe:<10} {shutil.which(exe) or 'NOT FOUND (install it or set the path with `nixchess config`)'}")
     if shutil.which(cfg.stockfish):
         with _stockfish(cfg, 1) as sf:
             print(f"engine: {sf.name}")
@@ -77,11 +77,11 @@ def cmd_import(a):
     cfg, con = _cfg_db()
     names = cfg.usernames()
     if a.source == "lichess":
-        user = a.user or cfg.lichess_user or sys.exit("no lichess user: pass --user or run `kibitz setup --lichess-user`")
+        user = a.user or cfg.lichess_user or sys.exit("no lichess user: pass --user or run `nixchess setup --lichess-user`")
         names.add(user.lower())
         pgns = fetch.lichess_pgns(user, a.max, a.perf)
     elif a.source == "chesscom":
-        user = a.user or cfg.chesscom_user or sys.exit("no chess.com user: pass --user or run `kibitz setup --chesscom-user`")
+        user = a.user or cfg.chesscom_user or sys.exit("no chess.com user: pass --user or run `nixchess setup --chesscom-user`")
         names.add(user.lower())
         pgns = fetch.chesscom_pgns(user, a.max)
     else:
@@ -95,7 +95,7 @@ def cmd_import(a):
     orphan = con.execute("SELECT COUNT(*) FROM games WHERE user_color IS NULL").fetchone()[0]
     if orphan:
         print(f"note: {orphan} games don't match your usernames ({', '.join(sorted(names)) or 'none set'}); "
-              "they are stored but not analysed. Add names with `kibitz config aliases name1,name2`.")
+              "they are stored but not analysed. Add names with `nixchess config aliases name1,name2`.")
 
 
 def cmd_analyze(a):
@@ -112,7 +112,7 @@ def cmd_analyze(a):
     with contextlib.closing(pool) as sf, _maia(cfg, not a.no_maia) as maia:
         print(f"{sf.name}: {len(sf.engines)} parallel workers, depth {a.depth or cfg.depth}", file=sys.stderr)
         if maia is not None and not maia.available():
-            print("maia nets missing (run `kibitz setup`); continuing with Stockfish only")
+            print("maia nets missing (run `nixchess setup`); continuing with Stockfish only")
             maia = None
         for n, gid in enumerate(ids, 1):
             g = con.execute("SELECT white, black, opening FROM games WHERE id=?", (gid,)).fetchone()
@@ -142,7 +142,7 @@ def cmd_review(a):
         sys.exit("no such game")
     moves = con.execute("SELECT * FROM moves WHERE game_id=? ORDER BY ply", (a.game,)).fetchall()
     if not moves:
-        sys.exit("game not analysed yet: run `kibitz analyze --game N`")
+        sys.exit("game not analysed yet: run `nixchess analyze --game N`")
     print(f"{g['white']} - {g['black']}  {g['result']}  {g['opening'] or ''}")
     sym = {"inaccuracy": "?!", "mistake": "?", "blunder": "??"}
     for m in moves:
@@ -184,13 +184,13 @@ def cmd_opening(a):
         color, line = PRESETS[key]
         color = a.color or color
     else:
-        sys.exit(f"unknown preset {a.name!r}; pass --moves 'e4 e5 ...' or see `kibitz opening presets`")
+        sys.exit(f"unknown preset {a.name!r}; pass --moves 'e4 e5 ...' or see `nixchess opening presets`")
     start = parse_line(line)
     level = a.level or cfg.rating
     side = chess.WHITE if color == "white" else chess.BLACK
     with _stockfish(cfg) as sf, _maia(cfg) as pool:
         if pool is None or not pool.available():
-            sys.exit("opening builder needs lc0 + Maia nets (run `kibitz setup`)")
+            sys.exit("opening builder needs lc0 + Maia nets (run `nixchess setup`)")
         b = Builder(sf, pool.get(level), side, depth=a.depth, my_moves=a.my_moves, coverage=a.coverage,
                     max_branch=a.branch, style=a.style, log=print if a.verbose else None)
         print(f"building {a.name} as {color}, opponents modelled by Maia-{MaiaPool.nearest(level)} ...")
@@ -232,7 +232,7 @@ def cmd_course(a):
         n = courses.build_repeated(con)
     elif what == "motif":
         if not a.tag:
-            sys.exit("motif course needs --tag (see `kibitz course motifs`)")
+            sys.exit("motif course needs --tag (see `nixchess course motifs`)")
         n = courses.build_motif(con, a.tag, r, a.puzzles)
     elif what == "plan":
         return _plan(con, cfg, r, a.puzzles)
@@ -256,15 +256,15 @@ def _plan(con, cfg, rating, puzzles):
         print(f"motif {m['tag']}: {courses.build_motif(con, m['tag'], rating, puzzles)} cards "
               f"({m['count']} times, {m['winpct_lost']} win% lost)")
     if not con.execute("SELECT 1 FROM puzzles LIMIT 1").fetchone():
-        print("tip: `kibitz puzzles import` adds lichess puzzles to motif/mate courses")
+        print("tip: `nixchess puzzles import` adds lichess puzzles to motif/mate courses")
     bad = [o for o in rep["openings"] if o["games"] >= 3 and (o["score_pct"] < 45 or o["opening_errors"] >= o["games"])]
     if bad:
-        print("\nOpenings worth a repertoire course (`kibitz opening build NAME --moves '...'`):")
+        print("\nOpenings worth a repertoire course (`nixchess opening build NAME --moves '...'`):")
         for o in bad[:5]:
             print(f"  {o['name']}: {o['games']} games, {o['score_pct']}% score, {o['opening_errors']} opening errors")
     for ph, d in rep["phases"].items():
         if d["per100"]["blunder"] >= 3:
-            print(f"phase {ph}: {d['per100']['blunder']} blunders/100 moves, try `kibitz course build mistakes --phase {ph}`")
+            print(f"phase {ph}: {d['per100']['blunder']} blunders/100 moves, try `nixchess course build mistakes --phase {ph}`")
 
 
 def cmd_puzzles(a):
@@ -278,7 +278,7 @@ def cmd_train(a):
     cfg, con = _cfg_db()
     stats = course_stats(con)
     if not stats:
-        sys.exit("no courses yet: `kibitz course build plan` or `kibitz opening build halasz`")
+        sys.exit("no courses yet: `nixchess course build plan` or `nixchess opening build halasz`")
     if a.courses:
         ids = []
         for c in a.courses:
@@ -336,7 +336,7 @@ def cmd_explain(a):
 # ── parser ───────────────────────────────────────────────────────────────
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="kibitz", description="Chess coach: Stockfish + Maia analysis and drills")
+    p = argparse.ArgumentParser(prog="nixchess", description="Chess coach: Stockfish + Maia analysis and drills")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("tui", help="interactive app (default when run without arguments)")

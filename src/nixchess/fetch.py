@@ -13,7 +13,7 @@ from pathlib import Path
 
 import chess.pgn
 
-UA = {"User-Agent": "kibitz-chess-coach"}
+UA = {"User-Agent": "nixchess-chess-coach"}
 
 
 def _get(url: str, accept: str) -> bytes:

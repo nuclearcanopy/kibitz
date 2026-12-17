@@ -249,7 +249,7 @@ def import_puzzles(con, source: str | Path | None, lo: int, hi: int, min_popular
     if source is None or str(source).startswith("http"):
         url = str(source or PUZZLE_URL)
         log(f"streaming {url} (large download, filtering on the fly)")
-        raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "kibitz-chess-coach"}),
+        raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "nixchess-chess-coach"}),
                                      timeout=120)
         name = url
     else:

@@ -43,7 +43,7 @@ LESSONS = {
     "advantage": "Advantage: find the move that wins material or a clear positional edge.",
 }
 
-# kibitz motif tag -> lichess puzzle themes
+# nixchess motif tag -> lichess puzzle themes
 def weak_themes(rep: dict, k: int = 3) -> list[str]:
     themes: list[str] = []
     for m in rep.get("motifs", []):
